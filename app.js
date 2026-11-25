@@ -1441,7 +1441,7 @@ function viewOrder(id) {
   const gpAmt = getOrderGpAmount(order, gp);
   const gpEstimated = order.gpAmount==null && gpAmt>0;
   document.getElementById('orderDetailContent').innerHTML = `
-    ${order.importSource?`<div class="pill pill-blue">นำเข้าจากภาพและตรวจยืนยันแล้ว</div>`:''}
+    ${order.importSource?`<div class="pill pill-blue">${order.importSource==='longdo-web'?'นำเข้าจากออเดอร์เว็บ (สรุปแล้วในหน้า bar)':'นำเข้าจากภาพและตรวจยืนยันแล้ว'}</div>`:''}
     ${order.importNotes?`<p style="white-space:pre-wrap;">${safeStaffText(order.importNotes)}</p>`:''}
     <div class="grid-2" style="gap:16px;margin-bottom:16px;">
       <div>
