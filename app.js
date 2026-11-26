@@ -2704,7 +2704,7 @@ function renderSalesReport(){
   renderCompareChart(period, refKey);
   renderSalesByType(orders,ads);
   renderStaffSummary(orders);
-  document.getElementById("salesStatCards").insertAdjacentHTML("beforeend", `<div class="stat-card"><div class="stat-label">ออเดอร์จากโฆษณา</div><div class="stat-value">${orders.filter(o=>o.isAdvertisement).length}</div></div><div class="stat-card"><div class="stat-label">ค่าคอมมิชชั่น (รวมในรายจ่าย)</div><div class="stat-value red">฿${orders.reduce((s,o)=>s+orderCommission(o),0).toLocaleString()}</div></div>`);
+  document.getElementById("salesStatCards").insertAdjacentHTML("beforeend", `<div class="stat-card"><div class="stat-label">ออเดอร์จากโฆษณา</div><div class="stat-value">${orders.filter(o=>o.isAdvertisement).length}</div></div><div class="stat-card"><div class="stat-label">ค่าคอมมิชชั่น (รวมในรายจ่าย)</div><div class="stat-value red">฿${money2(orders.reduce((s,o)=>s+orderCommission(o),0)+periodCommissionExtras(period,refKey).reduce((s,x)=>s+Number(x.amount),0)).toLocaleString()}</div></div>`);
   renderSalesByCustType(orders);
   renderCustomerAnalysis(orders, period, refKey);
   renderExpByCat(expenses);
@@ -3802,7 +3802,7 @@ const BACKUP_CORE_KEYS = {
   customers:'ลูกค้า', customerTypes:'ประเภทลูกค้า', expenses:'รายจ่าย', promotions:'โปรโมชั่น'
 };
 // Keys that are only created once the operator actually uses that feature — fine to be absent.
-const BACKUP_OPTIONAL_KEYS = { expenseCategories:'หมวดหมู่รายจ่าย', salespeople:'พนักงานขาย', adExpenses:'ค่าโฆษณา + แคมเปญ' };
+const BACKUP_OPTIONAL_KEYS = { expenseCategories:'หมวดหมู่รายจ่าย', salespeople:'พนักงานขาย', adExpenses:'ค่าโฆษณา + แคมเปญ', commissionExtras:'Extra ค่าคอมมิชชั่นพิเศษ' };
 // Singleton images now live in IndexedDB rather than localStorage.
 const BACKUP_IMAGE_KEYS = { shopLogo:'โลโก้ร้าน', posQrImage:'QR หน้าขาย', receiptQrImage:'QR ในใบเสร็จ' };
 
@@ -4071,8 +4071,14 @@ function getAllExpenses() {
   return [...DB.get('expenses'), ...DB.get('orders').filter(o=>o.status!=='cancelled'&&o.salesperson&&orderCommission(o)>0).map(o=>({
     id:'commission-'+o.id, date:o.date, name:'ค่าคอมมิชชั่น '+safeStaffText(o.salesperson.name),
     cat:'ค่าคอมมิชชั่นพนักงาน', amount:orderCommission(o), note:'ออเดอร์ #'+o.orderNo, automatic:true
+  })), ...getCommissionExtras().map(x=>({
+    id:'commission-extra-'+x.id, date:x.date, name:'Extra คอมมิชชั่นพิเศษ '+safeStaffText(x.staffName),
+    cat:'ค่าคอมมิชชั่นพนักงาน', amount:x.amount, note:'Extra: '+safeStaffText(x.note||''), automatic:true
   }))];
 }
+// Extra (special) commission: manual per-employee bonus records {id,date,staffId,staffName,amount,note}
+function getCommissionExtras(){ const v=DB.get('commissionExtras',[]); return Array.isArray(v)?v.filter(x=>x&&Number(x.amount)>0&&x.date):[]; }
+function periodCommissionExtras(period,key){ return getCommissionExtras().filter(x=>dateMatchesPeriod(x.date,period,key)); }
 function salesMetadata(total) {
   return {salesperson:selectedSalesperson?{...selectedSalesperson}:null, isAdvertisement:!!document.getElementById('posAdvertisement')?.checked};
 }
@@ -4311,12 +4317,14 @@ function employeePeriodBounds(period,key){
 function employeeReportData(period,key,selected='all'){
   const people=new Map(DB.get('salespeople').map(p=>[String(p.id),p]));
   const groups=new Map();
-  people.forEach((p,id)=>{if(!p.inactive||selected===id)groups.set(id,{id,name:p.name,inactive:!!p.inactive,count:0,sales:0,gp:0,ads:0,net:0,commission:0});});
+  people.forEach((p,id)=>{if(!p.inactive||selected===id)groups.set(id,{id,name:p.name,inactive:!!p.inactive,count:0,sales:0,gp:0,ads:0,net:0,commission:0,extra:0});});
   const orders=getFilteredOrders(period,key).filter(o=>o.salesperson&& (selected==='all'||String(o.salesperson.id)===selected));
-  orders.forEach(o=>{const id=String(o.salesperson.id);if(!groups.has(id))groups.set(id,{id,name:people.get(id)?.name||o.salesperson.name,inactive:!!people.get(id)?.inactive,count:0,sales:0,gp:0,ads:0,net:0,commission:0});const g=groups.get(id);g.count++;g.sales+=Number(o.total);g.gp+=money2(Number(o.total)-orderAfterGp(o));g.ads+=getOrderAdCost(o);g.net+=orderNetSales(o);g.commission+=orderCommission(o);});
-  const rows=[...groups.values()].filter(g=>selected==='all'||g.id===selected).map(g=>{['sales','gp','ads','net','commission'].forEach(k=>g[k]=money2(g[k]));return g;});
-  const totals=rows.reduce((s,g)=>{['count','sales','gp','ads','net','commission'].forEach(k=>s[k]+=g[k]);return s;},{count:0,sales:0,gp:0,ads:0,net:0,commission:0});
-  ['sales','gp','ads','net','commission'].forEach(k=>totals[k]=money2(totals[k]));return {rows,orders,totals,bounds:employeePeriodBounds(period,key)};
+  orders.forEach(o=>{const id=String(o.salesperson.id);if(!groups.has(id))groups.set(id,{id,name:people.get(id)?.name||o.salesperson.name,inactive:!!people.get(id)?.inactive,count:0,sales:0,gp:0,ads:0,net:0,commission:0,extra:0});const g=groups.get(id);g.count++;g.sales+=Number(o.total);g.gp+=money2(Number(o.total)-orderAfterGp(o));g.ads+=getOrderAdCost(o);g.net+=orderNetSales(o);g.commission+=orderCommission(o);});
+  const extras=periodCommissionExtras(period,key).filter(x=>selected==='all'||String(x.staffId)===selected);
+  extras.forEach(x=>{const id=String(x.staffId);if(!groups.has(id))groups.set(id,{id,name:people.get(id)?.name||x.staffName,inactive:!!people.get(id)?.inactive,count:0,sales:0,gp:0,ads:0,net:0,commission:0,extra:0});groups.get(id).extra+=Number(x.amount);});
+  const rows=[...groups.values()].filter(g=>selected==='all'||g.id===selected).map(g=>{['sales','gp','ads','net','commission','extra'].forEach(k=>g[k]=money2(g[k]));g.total=money2(g.commission+g.extra);return g;});
+  const totals=rows.reduce((s,g)=>{['count','sales','gp','ads','net','commission','extra','total'].forEach(k=>s[k]+=g[k]);return s;},{count:0,sales:0,gp:0,ads:0,net:0,commission:0,extra:0,total:0});
+  ['sales','gp','ads','net','commission','extra','total'].forEach(k=>totals[k]=money2(totals[k]));return {rows,orders,extras,totals,bounds:employeePeriodBounds(period,key)};
 }
 function switchStaffPeriod(period,button){reportPeriod.staff=period;document.getElementById('page-staff').querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));button.classList.add('active');renderEmployeePage();}
 let employeeVisibleRows=[],employeeSlipDraft=null;
@@ -4327,8 +4335,9 @@ function renderEmployeePage(){
   select.innerHTML='<option value="all">พนักงานทั้งหมด</option>'+[...people.values()].map(p=>`<option value="${safeStaffText(String(p.id))}">${safeStaffText(p.name)}${p.inactive?' (ประวัติ)':''}</option>`).join('');select.value=people.has(selected)?selected:'all';
   const data=employeeReportData(period,key,select.value);employeeVisibleRows=data.rows;
   document.getElementById('employeePeriodLabel').textContent=`ช่วงวันที่คำนวณ: ${data.bounds[0]} ถึง ${data.bounds[1]}`;
-  document.getElementById('employeeStats').innerHTML=[['ออเดอร์',data.totals.count],['ยอดขายหลังส่วนลด',data.totals.sales],['ยอดขายสุทธิ',data.totals.net],['ค่าคอมมิชชั่น',data.totals.commission]].map(([label,value],i)=>`<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${i?'฿':''}${value.toLocaleString()}</div></div>`).join('');
-  document.getElementById('employeeSummary').innerHTML=data.rows.map((g,i)=>`<tr><td>${safeStaffText(g.name)}${g.inactive?' (ประวัติ)':''}</td><td>${g.count}</td>${['sales','gp','ads','net','commission'].map(k=>`<td>฿${g[k].toLocaleString()}</td>`).join('')}<td><button class="btn btn-ghost btn-sm" onclick="openEmployeeSlip(${i})">สลิปจ่ายเงิน</button></td></tr>`).join('')||'<tr><td colspan="8">ไม่มีพนักงานในช่วงที่เลือก</td></tr>';
+  document.getElementById('employeeStats').innerHTML=[['ออเดอร์',data.totals.count],['ยอดขายหลังส่วนลด',data.totals.sales],['ยอดขายสุทธิ',data.totals.net],['ค่าคอมมิชชั่นรวม (รวม Extra ฿'+data.totals.extra.toLocaleString()+')',data.totals.total]].map(([label,value],i)=>`<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${i?'฿':''}${value.toLocaleString()}</div></div>`).join('');
+  document.getElementById('employeeSummary').innerHTML=data.rows.map((g,i)=>`<tr><td>${safeStaffText(g.name)}${g.inactive?' (ประวัติ)':''}</td><td>${g.count}</td>${['sales','gp','ads','net','commission','extra'].map(k=>`<td>฿${g[k].toLocaleString()}</td>`).join('')}<td><b>฿${g.total.toLocaleString()}</b></td><td><button class="btn btn-ghost btn-sm" onclick="openEmployeeSlip(${i})">สลิปจ่ายเงิน</button></td></tr>`).join('')||'<tr><td colspan="10">ไม่มีพนักงานในช่วงที่เลือก</td></tr>';
+  renderCommissionExtraList(data.extras);renderExtraStaffSelect();
   document.getElementById('employeeOrders').innerHTML=data.orders.slice().sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id)).map(o=>`<tr><td>#${safeStaffText(String(o.orderNo||o.id))}</td><td>${safeStaffText(o.date)}</td><td>${safeStaffText(o.salesperson.name)}</td><td>${adChannelLabel(o.type||'instore')}</td><td>฿${money2(o.total).toLocaleString()}</td><td>฿${orderNetSales(o).toLocaleString()}</td><td>฿${orderCommission(o).toLocaleString()}</td></tr>`).join('')||'<tr><td colspan="7">ไม่มีออเดอร์</td></tr>';
   const unmatched=getAdAllocation().unallocated.filter(a=>dateMatchesPeriod(a.date,period,key)).reduce((s,a)=>s+a.amount,0);
   document.getElementById('employeeAllocationNote').textContent='ยอดในหน้านี้รวมเฉพาะออเดอร์ที่ระบุพนักงาน ออเดอร์ยกเลิกไม่รวม'+(unmatched>0?` • ค่าโฆษณา + แคมเปญ ฿${money2(unmatched).toLocaleString()} ยังไม่มีออเดอร์สำหรับแบ่ง จึงยังไม่หักฐานคอมมิชชั่น`: '');
@@ -4336,8 +4345,8 @@ function renderEmployeePage(){
 function openEmployeeSlip(index){
   const g=employeeVisibleRows[index];if(!g)return;
   const period=reportPeriod.staff||'day',key=syncPeriodPickers('employee',period,false),data=employeeReportData(period,key,g.id),row=data.rows.find(r=>r.id===g.id);if(!row)return;
-  employeeSlipDraft={...row,bounds:data.bounds.slice(),orders:data.orders.map(o=>({number:o.orderNo||o.id,date:o.date,itemCount:(o.items||[]).reduce((sum,i)=>sum+(Number(i.qty)||0),0),net:orderNetSales(o),commission:orderCommission(o),rate:Number(o.salesperson.rate)||0,commissionType:o.salesperson.commissionType}))};
-  document.getElementById('employeeSlipSummary').textContent=`${row.name} • ${data.bounds[0]} ถึง ${data.bounds[1]} • ${row.count} ออเดอร์ • ค่าคอมมิชชั่น ฿${row.commission.toLocaleString()}`;
+  employeeSlipDraft={...row,extras:data.extras.filter(x=>String(x.staffId)===String(row.id)).map(x=>({date:x.date,amount:Number(x.amount),note:x.note||''})),bounds:data.bounds.slice(),orders:data.orders.map(o=>({number:o.orderNo||o.id,date:o.date,itemCount:(o.items||[]).reduce((sum,i)=>sum+(Number(i.qty)||0),0),net:orderNetSales(o),commission:orderCommission(o),rate:Number(o.salesperson.rate)||0,commissionType:o.salesperson.commissionType}))};
+  document.getElementById('employeeSlipSummary').textContent=`${row.name} • ${data.bounds[0]} ถึง ${data.bounds[1]} • ${row.count} ออเดอร์ • ค่าคอมมิชชั่น ฿${row.commission.toLocaleString()} + Extra ฿${row.extra.toLocaleString()} = ฿${row.total.toLocaleString()}`;
   const payerSelect=document.getElementById('employeeSlipPayer'),previousPayer=payerSelect.value;
   const payerNames=[...new Set(DB.get('salespeople').filter(p=>!p.inactive).map(p=>p.name))];
   payerSelect.innerHTML='<option value="">เลือกผู้จ่าย</option>'+payerNames.map(name=>`<option value="${safeStaffText(name)}">${safeStaffText(name)}</option>`).join('');
@@ -4348,7 +4357,7 @@ function employeeSlipHtml(d,form,shop){
   const dailyCounts=new Map();(d.orders||[]).forEach(o=>{if(!dailyCounts.has(o.date))dailyCounts.set(o.date,{count:0,items:0,net:0,commission:0});const g=dailyCounts.get(o.date);g.count++;g.items+=Number(o.itemCount)||0;g.net+=Number(o.net)||0;g.commission+=Number(o.commission)||0;});
   const dailyRows=[...dailyCounts].sort(([a],[b])=>a.localeCompare(b));
   const esc=v=>safeStaffText(String(v??''));const baht=n=>'฿'+money2(n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>สลิปค่าคอมมิชชั่น ${esc(d.name)}</title><style>body{font-family:Tahoma,Arial,sans-serif;color:#222;margin:32px;line-height:1.6}main{max-width:800px;margin:auto}h1{font-size:23px}table{width:100%;border-collapse:collapse;margin:18px 0}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left}th{background:#f4f4f4}tr{break-inside:avoid}.amount{font-size:22px;font-weight:bold;background:#f4f4f4;padding:16px}.signatures{display:flex;justify-content:space-between;margin-top:60px;gap:30px}.toolbar{text-align:right}@page{size:A4;margin:15mm}@media print{body{margin:0}.toolbar{display:none}thead{display:table-header-group}}</style></head><body><main><div class="toolbar"><button onclick="window.print()">พิมพ์ / บันทึก PDF</button></div><h1>สลิปจ่ายค่าคอมมิชชั่นพนักงาน</h1><h2>${esc(shop.name||'Long Do Cafe & Bakery')}</h2><p>${esc(shop.address||'')} ${esc(shop.phone||'')}</p><p>พนักงาน: <b>${esc(d.name)}</b><br>ช่วงวันที่นำมาคำนวณ: <b>${esc(d.bounds[0])} ถึง ${esc(d.bounds[1])}</b><br>วันที่จ่าย: ${esc(form.date)}<br>วิธีจ่าย: ${esc(form.method)}<br>ผู้จ่าย: ${esc(form.payer||'________________')}</p><p>จำนวนวันที่ขาย: ${dailyRows.length} วัน</p><table><thead><tr><th>วันที่ขาย</th><th>จำนวนออเดอร์</th><th>จำนวนรายการ (รวมจำนวนสินค้า)</th><th>ยอดขายสุทธิ</th><th>ค่าคอมมิชชั่น</th></tr></thead><tbody>${dailyRows.map(([date,g])=>`<tr><td>${esc(date)}</td><td>${g.count}</td><td>${g.items}</td><td>${baht(g.net)}</td><td>${baht(g.commission)}</td></tr>`).join('')||'<tr><td colspan="5">ไม่มีออเดอร์ในช่วงที่เลือก</td></tr>'}</tbody><tfoot><tr style="font-weight:bold;background:#f4f4f4;"><td>รวมทั้งหมด</td><td>${d.count}</td><td>${dailyRows.reduce((sum,[date,g])=>sum+g.items,0)}</td><td>${baht(d.net)}</td><td>${baht(d.commission)}</td></tr></tfoot></table><div class="amount">ยอดจ่ายค่าคอมมิชชั่น: ${baht(d.commission)}</div><p>เปอร์เซ็นต์คำนวณจากยอดสุทธิของแต่ละออเดอร์ (ฐานไม่ต่ำกว่า 0) แบบบาทต่อออเดอร์ใช้อัตราคงที่ โดยใช้อัตราที่บันทึกไว้ขณะขาย</p><p>หมายเหตุ: ${esc(form.note||'—')}</p></main></body></html>`;
+  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>สลิปค่าคอมมิชชั่น ${esc(d.name)}</title><style>body{font-family:Tahoma,Arial,sans-serif;color:#222;margin:32px;line-height:1.6}main{max-width:800px;margin:auto}h1{font-size:23px}table{width:100%;border-collapse:collapse;margin:18px 0}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left}th{background:#f4f4f4}tr{break-inside:avoid}.amount{font-size:22px;font-weight:bold;background:#f4f4f4;padding:16px}.signatures{display:flex;justify-content:space-between;margin-top:60px;gap:30px}.toolbar{text-align:right}@page{size:A4;margin:15mm}@media print{body{margin:0}.toolbar{display:none}thead{display:table-header-group}}</style></head><body><main><div class="toolbar"><button onclick="window.print()">พิมพ์ / บันทึก PDF</button></div><h1>สลิปจ่ายค่าคอมมิชชั่นพนักงาน</h1><h2>${esc(shop.name||'Long Do Cafe & Bakery')}</h2><p>${esc(shop.address||'')} ${esc(shop.phone||'')}</p><p>พนักงาน: <b>${esc(d.name)}</b><br>ช่วงวันที่นำมาคำนวณ: <b>${esc(d.bounds[0])} ถึง ${esc(d.bounds[1])}</b><br>วันที่จ่าย: ${esc(form.date)}<br>วิธีจ่าย: ${esc(form.method)}<br>ผู้จ่าย: ${esc(form.payer||'________________')}</p><p>จำนวนวันที่ขาย: ${dailyRows.length} วัน</p><table><thead><tr><th>วันที่ขาย</th><th>จำนวนออเดอร์</th><th>จำนวนรายการ (รวมจำนวนสินค้า)</th><th>ยอดขายสุทธิ</th><th>ค่าคอมมิชชั่น</th></tr></thead><tbody>${dailyRows.map(([date,g])=>`<tr><td>${esc(date)}</td><td>${g.count}</td><td>${g.items}</td><td>${baht(g.net)}</td><td>${baht(g.commission)}</td></tr>`).join('')||'<tr><td colspan="5">ไม่มีออเดอร์ในช่วงที่เลือก</td></tr>'}</tbody><tfoot><tr style="font-weight:bold;background:#f4f4f4;"><td>รวมทั้งหมด</td><td>${d.count}</td><td>${dailyRows.reduce((sum,[date,g])=>sum+g.items,0)}</td><td>${baht(d.net)}</td><td>${baht(d.commission)}</td></tr></tfoot></table>${(d.extras||[]).length?`<table><thead><tr><th>วันที่</th><th>Extra ค่าคอมมิชชั่นพิเศษ — หมายเหตุ</th><th>จำนวนเงิน</th></tr></thead><tbody>${d.extras.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.note||'—')}</td><td>${baht(x.amount)}</td></tr>`).join('')}</tbody><tfoot><tr style="font-weight:bold;background:#f4f4f4;"><td colspan="2">รวม Extra</td><td>${baht(d.extra)}</td></tr></tfoot></table>`:''}<p>ค่าคอมมิชชั่นจากออเดอร์: ${baht(d.commission)}${(d.extras||[]).length?` + Extra: ${baht(d.extra)}`:''}</p><div class="amount">ยอดจ่ายค่าคอมมิชชั่น: ${baht(d.total??d.commission)}</div><p>เปอร์เซ็นต์คำนวณจากยอดสุทธิของแต่ละออเดอร์ (ฐานไม่ต่ำกว่า 0) แบบบาทต่อออเดอร์ใช้อัตราคงที่ โดยใช้อัตราที่บันทึกไว้ขณะขาย</p><p>หมายเหตุ: ${esc(form.note||'—')}</p></main></body></html>`;
 }
 function printEmployeeSlip(){
   if(!employeeSlipDraft)return;const form={date:document.getElementById('employeeSlipDate').value,method:document.getElementById('employeeSlipMethod').value,payer:document.getElementById('employeeSlipPayer').value.trim(),note:document.getElementById('employeeSlipNote').value.trim()};
@@ -4359,16 +4368,67 @@ function printEmployeeSlip(){
 }
 
 
+// ── Extra ค่าคอมมิชชั่นพิเศษ ──
+let editingExtraId=null;
+function renderExtraStaffSelect(){
+  const sel=document.getElementById('extraStaff');if(!sel)return;const prev=sel.value;
+  const people=DB.get('salespeople').filter(p=>!p.inactive);
+  sel.innerHTML='<option value="">เลือกพนักงาน</option>'+people.map(p=>`<option value="${safeStaffText(String(p.id))}">${safeStaffText(p.name)}</option>`).join('');
+  if(prev&&people.some(p=>String(p.id)===prev))sel.value=prev;
+  const d=document.getElementById('extraDate');if(d&&!d.value)d.value=today();
+}
+function extraFeedback(msg,error=false){const el=document.getElementById('extraStatus');if(el){el.textContent=msg;el.style.color=error?'var(--red)':'var(--green, #2e7d32)';}}
+function saveCommissionExtra(){
+  const date=document.getElementById('extraDate').value,staffId=document.getElementById('extraStaff').value,note=document.getElementById('extraNote').value.trim();
+  const amount=Number(document.getElementById('extraAmount').value);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){extraFeedback('ระบุวันที่ให้ถูกต้อง',true);return;}
+  const person=DB.get('salespeople').find(p=>String(p.id)===staffId);
+  const old=editingExtraId!=null?getCommissionExtras().find(x=>x.id===editingExtraId):null;
+  const who=person?{id:person.id,name:person.name}:(old&&String(old.staffId)===staffId?{id:old.staffId,name:old.staffName}:null);
+  if(!who){extraFeedback('กรุณาเลือกพนักงาน',true);return;}
+  if(!Number.isFinite(amount)||amount<=0){extraFeedback('กรุณากรอกจำนวนเงิน Extra มากกว่า 0',true);return;}
+  if(!note){extraFeedback('กรุณาระบุหมายเหตุ (เหตุผลที่ให้ Extra)',true);document.getElementById('extraNote').focus();return;}
+  const rows=DB.get('commissionExtras',[]);const list=Array.isArray(rows)?rows:[];
+  const id=editingExtraId??Math.max(Date.now(),...list.map(x=>Number(x.id)+1||0));
+  const entry={id,date,staffId:who.id,staffName:who.name,amount:money2(amount),note};
+  const next=editingExtraId==null?[...list,entry]:list.map(x=>x.id===id?entry:x);
+  if(!DB.set('commissionExtras',next)){extraFeedback('บันทึกไม่สำเร็จ กรุณาตรวจสอบพื้นที่จัดเก็บ',true);return;}
+  const name=who.name;cancelCommissionExtraEdit(true);renderEmployeePage();
+  extraFeedback('บันทึก Extra ให้ “'+name+'” ฿'+money2(amount).toLocaleString()+' แล้ว');showToast('บันทึก Extra คอมมิชชั่นพิเศษแล้ว','success');
+}
+function editCommissionExtra(id){
+  const x=getCommissionExtras().find(x=>x.id===id);if(!x)return;editingExtraId=id;renderExtraStaffSelect();
+  const sel=document.getElementById('extraStaff');if(![...sel.options].some(o=>o.value===String(x.staffId)))sel.insertAdjacentHTML('beforeend',`<option value="${safeStaffText(String(x.staffId))}">${safeStaffText(x.staffName)} (ประวัติ)</option>`);
+  sel.value=String(x.staffId);document.getElementById('extraDate').value=x.date;document.getElementById('extraAmount').value=x.amount;document.getElementById('extraNote').value=x.note||'';
+  document.getElementById('extraSaveBtn').textContent='💾 บันทึกการแก้ไข';document.getElementById('extraCancelBtn').style.display='';extraFeedback('กำลังแก้ไขรายการ Extra');
+  document.getElementById('extraNote').scrollIntoView({block:'center',behavior:'smooth'});
+}
+function cancelCommissionExtraEdit(keepStatus){
+  editingExtraId=null;document.getElementById('extraAmount').value='';document.getElementById('extraNote').value='';document.getElementById('extraDate').value=today();
+  document.getElementById('extraSaveBtn').textContent='💾 บันทึก Extra';document.getElementById('extraCancelBtn').style.display='none';if(!keepStatus)extraFeedback('');
+}
+function deleteCommissionExtra(id){
+  if(!confirm('ลบรายการ Extra คอมมิชชั่นพิเศษนี้? ยอดค่าคอมมิชชั่นจะคำนวณใหม่'))return;
+  if(!DB.set('commissionExtras',DB.get('commissionExtras',[]).filter(x=>x.id!==id)))return;
+  if(editingExtraId===id)cancelCommissionExtraEdit();renderEmployeePage();showToast('ลบ Extra แล้ว','success');
+}
+function renderCommissionExtraList(extras){
+  const el=document.getElementById('extraList');if(!el)return;
+  const rows=(extras||[]).slice().sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id));
+  el.innerHTML=rows.map(x=>`<tr><td>${safeStaffText(x.date)}</td><td>${safeStaffText(x.staffName)}</td><td>฿${money2(x.amount).toLocaleString()}</td><td style="white-space:pre-wrap;">${safeStaffText(x.note||'—')}</td><td><button class="btn btn-ghost btn-sm" onclick="editCommissionExtra(${x.id})">แก้ไข</button> <button class="btn btn-danger btn-sm" onclick="deleteCommissionExtra(${x.id})">ลบ</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;color:var(--muted);">ไม่มี Extra ในช่วงที่เลือก</td></tr>';
+}
+
 // Manual LINE group sales summary — no AI calls.
 function buildLineSalesSummary(period,key){
  const orders=getFilteredOrders(period,key),gp=DB.get('gpSettings',{instore:0,grab:32.1,lineman:32.1}),menus=new Map(DB.get('menus').map(m=>[m.id,m])),ads=getPeriodAds(period,key),bounds=employeePeriodBounds(period,key);
  const sales=money2(orders.reduce((s,o)=>s+o.total,0)),fee=money2(orders.reduce((s,o)=>s+getOrderGpAmount(o,gp),0)),adCost=money2(ads.reduce((s,a)=>s+a.amount,0)),net=money2(sales-fee-adCost),expenses=money2(getAllExpenses().filter(e=>dateMatchesPeriod(e.date,period,key)).reduce((s,e)=>s+e.amount,0));
  const cost=money2(orders.reduce((s,o)=>s+(o.items||[]).reduce((n,i)=>n+(menus.has(i.id)?(menus.get(i.id).cost||0):(i.cost||0))*i.qty,0),0));
  const staff=new Map();orders.forEach(o=>{if(!o.salesperson)return;const id=String(o.salesperson.id);if(!staff.has(id))staff.set(id,{name:o.salesperson.name,count:0,commission:0});const p=staff.get(id);p.count++;p.commission+=orderCommission(o);});
+ const extrasInPeriod=periodCommissionExtras(period,key);extrasInPeriod.forEach(x=>{const id=String(x.staffId);if(!staff.has(id))staff.set(id,{name:x.staffName,count:0,commission:0});staff.get(id).commission+=Number(x.amount);});
  const firstDates=new Map();DB.get('orders').filter(o=>o.status!=='cancelled'&&o.customer?.id!=null).forEach(o=>{const id=String(o.customer.id);if(!firstDates.has(id)||o.date<firstDates.get(id))firstDates.set(id,o.date);});
  const customerIds=new Set(orders.filter(o=>o.customer?.id!=null).map(o=>String(o.customer.id)));let newCustomers=0,oldCustomers=0;customerIds.forEach(id=>{if(dateMatchesPeriod(firstDates.get(id),period,key))newCustomers++;else oldCustomers++;});
  const products=new Map();orders.forEach(o=>(o.items||[]).forEach(i=>{const id=i.id!=null?'id:'+i.id:'name:'+i.name;if(!products.has(id))products.set(id,{name:i.name||'สินค้าไม่ระบุชื่อ',quantity:0});products.get(id).quantity+=Number(i.qty)||0;}));
- return {customers:{new:newCustomers,old:oldCustomers,unknownOrders:orders.filter(o=>o.customer?.id==null).length},shop:DB.get('shopInfo',{}).name||'Long Do Cafe & Bakery',start:bounds[0],end:bounds[1],count:orders.length,items:orders.reduce((s,o)=>s+(o.items||[]).reduce((n,i)=>n+(Number(i.qty)||0),0),0),sales,discount:money2(orders.reduce((s,o)=>s+(o.discount||0),0)),gp:fee,ads:adCost,net,cost,expenses,commission:money2(orders.reduce((s,o)=>s+orderCommission(o),0)),profit:money2(net-cost-expenses),channels:['instore','grab','lineman'].map(ch=>{const rows=orders.filter(o=>(o.type||'instore')===ch);return {count:rows.length,net:money2(rows.reduce((s,o)=>s+orderAfterGp(o),0)-ads.filter(a=>a.channel===ch).reduce((s,a)=>s+a.amount,0))};}),staff:[...staff.values()].map(p=>({...p,commission:money2(p.commission)})).filter(p=>p.commission>0)};
+ return {customers:{new:newCustomers,old:oldCustomers,unknownOrders:orders.filter(o=>o.customer?.id==null).length},shop:DB.get('shopInfo',{}).name||'Long Do Cafe & Bakery',start:bounds[0],end:bounds[1],count:orders.length,items:orders.reduce((s,o)=>s+(o.items||[]).reduce((n,i)=>n+(Number(i.qty)||0),0),0),sales,discount:money2(orders.reduce((s,o)=>s+(o.discount||0),0)),gp:fee,ads:adCost,net,cost,expenses,commission:money2(orders.reduce((s,o)=>s+orderCommission(o),0)+extrasInPeriod.reduce((s,x)=>s+Number(x.amount),0)),profit:money2(net-cost-expenses),channels:['instore','grab','lineman'].map(ch=>{const rows=orders.filter(o=>(o.type||'instore')===ch);return {count:rows.length,net:money2(rows.reduce((s,o)=>s+orderAfterGp(o),0)-ads.filter(a=>a.channel===ch).reduce((s,a)=>s+a.amount,0))};}),staff:[...staff.values()].map(p=>({...p,commission:money2(p.commission)})).filter(p=>p.commission>0)};
 }
 function loadLineConnection(){document.getElementById('lineEndpoint').value=DB.get('lineConnection',{}).endpoint||'';document.getElementById('lineAccessToken').value=sessionStorage.getItem('ld_lineReportToken')||'';}
 function saveLineConnection(){try{const endpoint=document.getElementById('lineEndpoint').value.trim(),url=new URL(endpoint),token=document.getElementById('lineAccessToken').value.trim();if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('URL ต้องเป็น HTTPS และไม่มีรหัสหรือพารามิเตอร์');if(!token)throw Error('กรอกรหัสเชื่อมต่อ LINE_REPORT_TOKEN');if(!DB.set('lineConnection',{endpoint}))return;sessionStorage.setItem('ld_lineReportToken',token);document.getElementById('lineConnectionStatus').textContent='บันทึกแล้ว — กรอกรหัสใหม่เมื่อปิดแท็บ';}catch(e){document.getElementById('lineConnectionStatus').textContent=e.message;}}
@@ -4404,7 +4464,7 @@ function updateOrderSalesperson(id,staffId){
 // ── ☁️ ปุ่มอัปเดตข้อมูลขึ้น Supabase (ตรวจเทียบ → ยืนยัน → ส่งขึ้น) ──
 let _cloudReport = null;
 const CLOUD_LABELS = {customers:'ลูกค้า',categories:'หมวดหมู่',customerTypes:'ประเภทลูกค้า',addonGroups:'กลุ่มท็อปปิ้ง',ingredients:'วัตถุดิบ',promotions:'โปรโมชั่น',menus:'เมนู',orders:'ออเดอร์',expenses:'รายจ่าย',
-  shopInfo:'ข้อมูลร้าน',gpSettings:'ค่า GP',printerSettings:'เครื่องพิมพ์',expenseCategories:'หมวดรายจ่าย',salespeople:'พนักงาน',adExpenses:'ค่าโฆษณา',orderSeq:'เลขออเดอร์ล่าสุด'};
+  shopInfo:'ข้อมูลร้าน',gpSettings:'ค่า GP',printerSettings:'เครื่องพิมพ์',expenseCategories:'หมวดรายจ่าย',salespeople:'พนักงาน',commissionExtras:'Extra คอมมิชชั่น',adExpenses:'ค่าโฆษณา',orderSeq:'เลขออเดอร์ล่าสุด'};
 function _cloudEsc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 async function cloudSyncCompare(){
   const box=document.getElementById('cloudSyncResult'), btn=document.getElementById('btnCloudCompare');
