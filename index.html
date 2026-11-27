@@ -9,9 +9,11 @@
 <meta name="theme-color" content="#121212">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>Long Do Cafe & Bakery — POS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 <style>
 :root {
   color-scheme: dark;
@@ -908,6 +910,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
         <div class="topbar-title" id="pageTitle">หน้าขาย POS</div>
       </div>
       <div class="topbar-right">
+        <button class="btn btn-primary btn-sm btn-install-app" onclick="installApp()" style="display:none;padding:4px 8px;">📲 ติดตั้งแอป</button>
         <button class="btn btn-ghost btn-sm btn-cloud-pull" onclick="cloudPull()" title="ดึงข้อมูลล่าสุดจาก Supabase" style="padding:4px 8px;">🔄 อัปเดตข้อมูล</button>
         <span id="syncStatusDot" class="sync-dot" data-state="off"></span>
         <div class="topbar-date" id="topbarDate"></div>
@@ -2156,11 +2159,10 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 
 <div class="modal-overlay" id="adExpenseModal"><div class="modal"><div class="modal-header"><h3>บันทึกโฆษณา + แคมเปญ</h3><button class="btn btn-ghost" onclick="closeModal('adExpenseModal')">✕</button></div>
 <label>ประเภท<select class="form-control" id="adKind"><option value="advertisement">โฆษณา</option><option value="campaign">แคมเปญ</option></select></label><label>วันที่ลงโฆษณา / แคมเปญ<input class="form-control" type="date" id="adDate"></label><label>ช่องทาง<select class="form-control" id="adChannel"><option value="instore">หน้าร้าน</option><option value="grab">Grab</option><option value="lineman">LINE MAN</option></select></label><label>ชื่อรายการ<input class="form-control" id="adName" placeholder="เช่น โฆษณา Grab"></label><label>จำนวนเงิน (บาท)<input class="form-control" type="number" min="0.01" step="0.01" id="adAmount"></label><label>หมายเหตุ<input class="form-control" id="adNote"></label><p>ค่าโฆษณา + แคมเปญจะหักจากยอดขายสุทธิ และแบ่งเฉพาะออเดอร์ที่ติ๊กโฆษณาในวันและช่องทางนี้ กรณีครอบคลุมหลายวันให้บันทึกแยกแต่ละวัน</p><div id="adSaveStatus" role="status" style="color:var(--red);"></div><button class="btn btn-primary" onclick="saveAdExpense()">บันทึกโฆษณา + แคมเปญ</button></div></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
 <div class="modal-overlay" id="employeeSlipModal"><div class="modal"><div class="modal-header"><h3>สลิปจ่ายค่าคอมมิชชั่นพนักงาน</h3><button class="btn btn-ghost" onclick="closeModal('employeeSlipModal')">✕</button></div><p id="employeeSlipSummary"></p><label>วันที่จ่าย<input class="form-control" type="date" id="employeeSlipDate"></label><label>วิธีจ่าย<select class="form-control" id="employeeSlipMethod"><option>โอนเงิน</option><option>เงินสด</option><option>อื่น ๆ</option></select></label><label>ชื่อผู้จ่าย<select class="form-control" id="employeeSlipPayer" aria-label="ชื่อผู้จ่าย"></select></label><label>หมายเหตุ<input class="form-control" id="employeeSlipNote"></label><p>ยอดจ่ายในสลิปเป็นค่าคอมมิชชั่นจากออเดอร์ที่เลือก การสร้างสลิปไม่บันทึกรายจ่ายซ้ำหรือสถานะการชำระเงิน</p><button class="btn btn-primary" onclick="printEmployeeSlip()">🖨️ พิมพ์ / บันทึก PDF</button></div></div>
 <div class="modal-overlay" id="lineReportModal"><div class="modal"><div class="modal-header"><h3>ส่งสรุปยอดขายเข้า LINE กลุ่ม</h3><button class="btn btn-ghost" onclick="closeModal('lineReportModal')">✕</button></div><p id="lineReportGroup" style="font-weight:bold;"></p><pre id="lineReportText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font-family:inherit;"></pre><p id="lineReportStatus" role="status"></p><button class="btn btn-primary" id="lineReportSend" disabled onclick="sendLineSalesSummary()">ยืนยันส่งเข้ากลุ่ม LINE</button></div></div>
-<script src="supabase-sync.js?v=53"></script>
-<script src="app.js?v=53"></script>
+<script src="supabase-sync.js?v=54"></script>
+<script src="app.js?v=54"></script>
 <script src="web-import.js?v=1"></script>
 </body>
 </html>

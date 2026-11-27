@@ -3,6 +3,25 @@
 // app.js — Main Application Logic
 // ============================================================
 
+// ── PERF: write-version counter ───────────────────────────────
+// ทุกครั้งที่มีการเขียน/ลบ localStorage ให้บวกเลขเวอร์ชัน เพื่อให้ cache ของค่าที่คำนวณหนักๆ
+// (การแบ่งค่าโฆษณา, รายจ่ายรวมคอมมิชชั่น ฯลฯ) รู้ว่าข้อมูลเปลี่ยนหรือยัง โดยไม่ต้องอ่าน/ต่อสตริงออเดอร์ทั้งก้อนซ้ำๆ
+let LD_VER = 0;
+(function(){
+  try {
+    const proto = Storage.prototype, _set = proto.setItem, _rem = proto.removeItem, _clr = proto.clear;
+    proto.setItem = function(k,v){ LD_VER++; return _set.call(this,k,v); };
+    proto.removeItem = function(k){ LD_VER++; return _rem.call(this,k); };
+    proto.clear = function(){ LD_VER++; return _clr.call(this); };
+  } catch(e) {}
+  window.addEventListener('storage', () => { LD_VER++; }); // เขียนจากแท็บอื่น
+})();
+let _gpCache = {ver:-1, val:null};
+function getGpSettingsCached() {
+  if (_gpCache.ver !== LD_VER) _gpCache = {ver:LD_VER, val:DB.get('gpSettings', {instore:0,grab:32.1,lineman:32.1})};
+  return _gpCache.val;
+}
+
 // ── DATA STORE ──────────────────────────────────────────────
 let dbWriteErrors = []; // {key, time, message} — failed saves, most recent first (kept in memory only)
 const DB = {
@@ -195,10 +214,20 @@ async function migrateImagesToIndexedDB() {
     await loadImageCache();
   } catch(e) { console.error('migrateImagesToIndexedDB failed', e); }
 }
+function loadSupabaseLib() {
+  return new Promise(resolve => {
+    if (typeof supabase !== 'undefined') return resolve();
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js';
+    sc.async = true; sc.onload = () => resolve(); sc.onerror = () => resolve(); // ล้มเหลว → ทำงานแบบ local-only
+    document.head.appendChild(sc);
+  });
+}
 window.addEventListener('DOMContentLoaded', async () => {
   initDB();
   renderStaffControls();
-  if (typeof SyncEngine !== 'undefined') SyncEngine.init(); // Supabase sync
+  // โหลด supabase-js แบบไม่บล็อกการเปิดแอป (เดิมต้องรอ CDN ก่อนจึงจะเริ่มทำงาน)
+  loadSupabaseLib().then(() => { if (typeof SyncEngine !== 'undefined') SyncEngine.init(); });
   updateTopbarDate();
   setInterval(updateTopbarDate, 60000);
 
@@ -215,7 +244,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const s = document.getElementById('splash');
     s.style.opacity = '0';
     setTimeout(() => s.remove(), 600);
-  }, 1200);
+  }, 400);
 });
 
 function today() {
@@ -1350,6 +1379,8 @@ function filterOrdersByType(type) {
   renderOrdersTable();
 }
 
+let ordersLimit = 300; // แสดงทีละ 300 ออเดอร์ล่าสุด กันหน้าค้างเมื่อมีออเดอร์เป็นพัน
+function showMoreOrders(){ ordersLimit += 300; renderOrdersTable(); }
 function renderOrdersTable() {
   renderOrdersTypeTabs();
   const sortVal = document.getElementById('ordersSort')?.value || 'date_desc';
@@ -1365,6 +1396,9 @@ function renderOrdersTable() {
   let filtered = date ? orders.filter(o=>o.date===date) : orders;
   if(ordersTypeFilter!=='all') filtered = filtered.filter(o=>o.type===ordersTypeFilter);
   if(!filtered.length) { tbody.innerHTML=`<tr><td colspan="13" style="text-align:center;color:var(--muted);padding:24px;">ไม่มีรายการ</td></tr>`; return; }
+  const totalFiltered = filtered.length;
+  if(totalFiltered > ordersLimit) filtered = filtered.slice(0, ordersLimit);
+  const moreRow = totalFiltered > ordersLimit ? `<tr><td colspan="13" style="text-align:center;padding:14px;"><button class="btn btn-ghost" onclick="showMoreOrders()">แสดงเพิ่ม (แสดง ${ordersLimit} จาก ${totalFiltered} ออเดอร์) — ใช้ตัวกรองวันที่เพื่อหาออเดอร์เก่า</button></td></tr>` : '';
 
   const rowHtml = (o,n) => {
     const gpAmt = getOrderGpAmount(o,gp);
@@ -1398,7 +1432,7 @@ function renderOrdersTable() {
       const cmp = na.localeCompare(nb,'th');
       return sortVal==='name_asc' ? cmp : -cmp;
     });
-    tbody.innerHTML = byName.map((o,idx)=>rowHtml(o,idx+1)).join('');
+    tbody.innerHTML = byName.map((o,idx)=>rowHtml(o,idx+1)).join('') + moreRow;
     return;
   }
 
@@ -1422,13 +1456,14 @@ function renderOrdersTable() {
     </tr>`;
     const rows = g.orders.map(o=>{ n++; return rowHtml(o,n); }).join('');
     return header + rows;
-  }).join('');
+  }).join('') + moreRow;
 }
 
-function filterOrders() { renderOrdersTable(); }
+function filterOrders() { ordersLimit = 300; renderOrdersTable(); }
 
 function clearOrdersFilter() {
   document.getElementById('ordersDate').value = '';
+  ordersLimit = 300;
   renderOrdersTable();
 }
 
@@ -4051,6 +4086,21 @@ function importData(event){
 // ── SERVICE WORKER REGISTER ───────────────────────────────────
 if('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(()=>{});
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'update-ready') showToast('มีเวอร์ชันใหม่แล้ว — ปิดแอปแล้วเปิดใหม่เพื่ออัปเดต','success');
+  });
+}
+// ── PWA: ปุ่มติดตั้งแอป (Android Chrome) ─────────────────────
+let _deferredInstall = null;
+function _isStandalone(){ return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true; }
+function _showInstallButtons(show){ document.querySelectorAll('.btn-install-app').forEach(b=>b.style.display=show?'':'none'); }
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); _deferredInstall = e; if(!_isStandalone()) _showInstallButtons(true); });
+window.addEventListener('appinstalled', () => { _deferredInstall = null; _showInstallButtons(false); showToast('ติดตั้งแอปเรียบร้อยแล้ว','success'); });
+async function installApp(){
+  if(!_deferredInstall){ showToast('เปิดเมนู ⋮ ของ Chrome แล้วเลือก "ติดตั้งแอป" หรือ "เพิ่มลงหน้าจอหลัก"','info'); return; }
+  _deferredInstall.prompt();
+  try { await _deferredInstall.userChoice; } catch(e) {}
+  _deferredInstall = null; _showInstallButtons(false);
 }
 
 // Phase 6: staff snapshots, advertising attribution and inline total discounts.
@@ -4062,12 +4112,19 @@ function orderCommission(o) {
   if(o.status==='cancelled'||!o.salesperson) return 0;
   const rate = Math.max(0,Number(o.salesperson.rate)||0);
   // Discount is already included in total; subtract GP and allocated advertising once.
-  const gp = DB.get('gpSettings', {instore:0,grab:32.1,lineman:32.1});
+  const gp = getGpSettingsCached();
   const gpAmount = Number(o.gpAmount ?? (o.gpPct != null ? money2(o.total*o.gpPct/100) : getOrderGpAmount(o,gp)));
   const commissionBase = Math.max(0,money2(Number(o.total)-gpAmount-getOrderAdCost(o)));
   return money2(o.salesperson.commissionType==='pct' ? commissionBase*rate/100 : rate);
 }
+let _allExpCache = {ver:-1, val:null};
 function getAllExpenses() {
+  if (_allExpCache.ver === LD_VER) return _allExpCache.val.slice();
+  const val = _buildAllExpenses();
+  _allExpCache = {ver:LD_VER, val};
+  return val.slice();
+}
+function _buildAllExpenses() {
   return [...DB.get('expenses'), ...DB.get('orders').filter(o=>o.status!=='cancelled'&&o.salesperson&&orderCommission(o)>0).map(o=>({
     id:'commission-'+o.id, date:o.date, name:'ค่าคอมมิชชั่น '+safeStaffText(o.salesperson.name),
     cat:'ค่าคอมมิชชั่นพนักงาน', amount:orderCommission(o), note:'ออเดอร์ #'+o.orderNo, automatic:true
@@ -4262,7 +4319,7 @@ async function saveAIReviewedOrder(){if(aiBusy)return;const button=document.getE
 
 // Phase 8: advertising is a revenue deduction, not an operating expense.
 function adChannelLabel(ch){return {instore:'หน้าร้าน',grab:'Grab',lineman:'LINE MAN'}[ch]||ch;}
-function orderAfterGp(o,gp=DB.get('gpSettings',{instore:0,grab:32.1,lineman:32.1})){
+function orderAfterGp(o,gp=getGpSettingsCached()){
   const fee=Number(o.gpAmount??(o.gpPct!=null?money2(o.total*o.gpPct/100):getOrderGpAmount(o,gp)));
   return money2(Number(o.total)-fee);
 }
@@ -4283,7 +4340,7 @@ function buildAdAllocation(orders,ads,gp){
   return {allocations,unallocated};
 }
 let adAllocationCache={signature:null,result:null};
-function getAdAllocation(){const signature=['orders','adExpenses','gpSettings'].map(k=>localStorage.getItem('ld_'+k)||'').join('\u0000');if(signature!==adAllocationCache.signature){adAllocationCache={signature,result:buildAdAllocation(DB.get('orders'),DB.get('adExpenses'),DB.get('gpSettings',{instore:0,grab:32.1,lineman:32.1}))};}return adAllocationCache.result;}
+function getAdAllocation(){const signature=LD_VER;if(signature!==adAllocationCache.signature){adAllocationCache={signature,result:buildAdAllocation(DB.get('orders'),DB.get('adExpenses'),DB.get('gpSettings',{instore:0,grab:32.1,lineman:32.1}))};}return adAllocationCache.result;}
 function getOrderAdCost(o){return getAdAllocation().allocations.get(o.id)||0;}
 function orderNetSales(o){return money2(orderAfterGp(o)-getOrderAdCost(o));}
 function getPeriodAds(period,key){return DB.get('adExpenses').filter(a=>dateMatchesPeriod(a.date,period,key));}
