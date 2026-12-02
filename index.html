@@ -1239,7 +1239,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
         </div>
         <div class="expenses-columns">
 <div class="card expense-panel">
-          <div class="expense-panel-header"><div class="card-title">รายจ่ายปกติ</div><div class="expense-panel-actions"><button class="btn btn-ghost btn-sm" onclick="openCatManageModal()">🏷️ จัดการหมวดหมู่</button><button class="btn btn-primary btn-sm" onclick="openExpenseModal()">+ บันทึกรายจ่าย</button></div></div>
+          <div class="expense-panel-header"><div class="card-title">รายจ่ายปกติ</div><div class="expense-panel-actions"><button class="btn btn-ghost btn-sm" onclick="exportExpensesCSV()">⬇️ Export CSV</button><button class="btn btn-ghost btn-sm" onclick="openCatManageModal()">🏷️ จัดการหมวดหมู่</button><button class="btn btn-primary btn-sm" onclick="openExpenseModal()">+ บันทึกรายจ่าย</button></div></div>
         <div style="margin-bottom:10px;font-size:0.85rem;color:var(--muted);font-weight:600;" id="expPeriodTotal"></div>
         
           <div class="table-wrap">
@@ -1434,7 +1434,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
             <input class="form-control" type="date" id="productsCustomStart" style="width:150px;display:none;" onchange="renderTopProductsReport()">
             <span id="productsCustomSep" style="display:none;color:var(--muted);">ถึง</span>
             <input class="form-control" type="date" id="productsCustomEnd" style="width:150px;display:none;" onchange="renderTopProductsReport()">
-            <button class="btn btn-ghost btn-sm" onclick="resetProductsPickerToNow()">ปัจจุบัน</button>
+            <button class="btn btn-ghost btn-sm" onclick="resetProductsPickerToNow()">ปัจจุบัน</button><button class="btn btn-ghost btn-sm" onclick="exportTopProductsCSV()">⬇️ Export CSV</button>
           </div>
         </div>
         <div class="tabs" id="productsCustTypeTabs" style="flex-wrap:wrap;"></div>
