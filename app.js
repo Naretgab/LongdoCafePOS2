@@ -2387,6 +2387,53 @@ function deleteIng(id){
   showToast('ลบวัตถุดิบแล้ว');
 }
 
+
+function downloadReportCSV(filename, headers, rows){
+  const quote = value => '"' + String(value ?? '').replace(/"/g,'""') + '"';
+  const csv = '\uFEFF' + [headers, ...rows].map(row=>row.map(quote).join(',')).join('\r\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; document.body.appendChild(link);
+  link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function reportExportPeriodLabel(period,key){
+  if(period==='all') return 'ทั้งหมด';
+  if(period==='custom') return String(key||'').replace('|','_ถึง_');
+  return String(key||today());
+}
+function exportExpensesCSV(){
+  const period=reportPeriod.expenses||'all';
+  const key=syncExpPickers(period);
+  const rows=[];
+  getAllExpenses().filter(e=>!key||dateMatchesPeriod(e.date,period,key)).forEach(e=>{
+    rows.push([e.date,e.automatic?'ค่าคอมมิชชั่น':'รายจ่ายปกติ',e.name,e.cat||'', '',Number(e.amount)||0,e.note||'']);
+  });
+  DB.get('adExpenses').filter(a=>!key||dateMatchesPeriod(a.date,period,key)).forEach(a=>{
+    rows.push([a.date,a.kind==='campaign'?'แคมเปญ':'โฆษณา',a.name||'', '',adChannelLabel(a.channel),Number(a.amount)||0,a.note||'']);
+  });
+  rows.sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+  if(!rows.length){showToast('ไม่มีข้อมูลรายจ่ายในช่วงที่เลือก','error');return;}
+  downloadReportCSV('LongDo_รายจ่าย_'+reportExportPeriodLabel(period,key)+'.csv',
+    ['วันที่','ประเภท','รายการ','หมวดหมู่','ช่องทาง','จำนวนเงิน (บาท)','หมายเหตุ'],rows);
+  showToast('ส่งออกข้อมูลรายจ่ายแล้ว','success');
+}
+function exportTopProductsCSV(){
+  const period=reportPeriod.products||'day';
+  const key=syncProductsPickers(period);
+  const cats=DB.get('categories');
+  const rows=Object.values(topProductsDetail).sort((a,b)=>b.qty-a.qty).map((r,index)=>{
+    const cat=cats.find(c=>String(c.id)===String(r.cat));
+    return [index+1,r.name,cat?cat.name:'',Number(r.qty)||0,Number(r.revenue)||0,r.buyers?.length||0];
+  });
+  if(!rows.length){showToast('ไม่มีข้อมูลสินค้าสำหรับส่งออก','error');return;}
+  const type=DB.get('customerTypes').find(t=>String(t.id)===String(productsCustTypeFilter));
+  const suffix=productsCustTypeFilter==='all'?'ลูกค้าทั้งหมด':(type?.name||'ประเภทลูกค้า');
+  downloadReportCSV('LongDo_สินค้าขายดี_'+reportExportPeriodLabel(period,key)+'_'+suffix+'.csv',
+    ['อันดับ','เมนู','หมวดหมู่','จำนวนขาย (ชิ้น)','ยอดขาย (บาท)','จำนวนรายการซื้อ'],rows);
+  showToast('ส่งออกข้อมูลสินค้าขายดีแล้ว','success');
+}
+
 // ── EXPENSES ──────────────────────────────────────────────────
 let _expReceiptData = '';
 
