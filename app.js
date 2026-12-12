@@ -101,6 +101,7 @@ function initDB() {
 let cart = [];
 let posType = 'instore'; // instore | grab | lineman
 let cartCustomer = null; // customer object or null
+let cartPromoOverrides = {}; // {promoId: ส่วนลดเป็นบาทที่แก้เอง} — ทับค่าส่วนลดตามสูตรของโปรโมชั่นเฉพาะออเดอร์นี้
 let cartPromoIds = []; // array of promotion ids currently applied to the cart (supports multiple promos per order)
 let editingId = null;
 let currentPage = 'pos';
@@ -475,8 +476,25 @@ function calcPromoDiscountTotal(subtotal) {
   return cartPromoIds.reduce((sum,pid)=>{
     const p = promos.find(x=>x.id===pid);
     if(!p) return sum;
-    return sum + (p.type==='pct' ? Math.round(subtotal*p.value/100) : p.value);
+    return sum + promoDiscountAmt(p, subtotal);
   }, 0);
+}
+// ส่วนลดของโปรโมชั่น 1 ตัว: ใช้ค่าที่แก้เอง (ถ้ามี) ไม่เช่นนั้นคำนวณตามสูตร
+function promoDiscountAmt(p, subtotal) {
+  const ov = cartPromoOverrides[p.id];
+  if(ov!==undefined && ov!==null && Number.isFinite(Number(ov))) return Math.max(0, Number(ov));
+  return p.type==='pct' ? Math.round(subtotal*p.value/100) : p.value;
+}
+function setPromoOverride(id, raw) {
+  const t = String(raw).trim();
+  if(t==='') delete cartPromoOverrides[id];
+  else {
+    const v = parseFloat(t);
+    if(!Number.isFinite(v) || v<0) { showToast('ส่วนลดต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป','error'); updateCartTotals(); return; }
+    cartPromoOverrides[id] = Math.round(v*100)/100;
+    if(!cartPromoIds.includes(id)) cartPromoIds.push(id);
+  }
+  updateCartTotals();
 }
 // ส่วนลดที่กรอกเองเพิ่มเติม (นอกเหนือจากโปรโมชั่น)
 function getManualDiscountAmt(subtotal) {
@@ -494,17 +512,19 @@ function renderCartPromoChips() {
   el.innerHTML = cartPromoIds.map(pid=>{
     const p = promos.find(x=>x.id===pid);
     if(!p) return '';
-    const amt = p.type==='pct' ? Math.round(subtotal*p.value/100) : p.value;
-    return `<span class="pill pill-green" style="display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;padding:4px 8px;">🎁 ${p.name} (-฿${amt})<button onclick="removeCartPromo(${p.id})" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0;line-height:1;font-size:0.9rem;">×</button></span>`;
+    const amt = promoDiscountAmt(p, subtotal);
+    const overridden = cartPromoOverrides[p.id]!==undefined;
+    return `<span class="pill pill-green" style="display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;padding:4px 8px;">🎁 ${p.name} -฿<input type="number" min="0" step="0.01" value="${amt}" aria-label="ส่วนลดโปรโมชั่น ${safeStaffText(p.name)} (บาท)" onfocus="this.select()" onchange="setPromoOverride(${p.id},this.value)" style="width:64px;padding:1px 4px;border:1px solid var(--border);border-radius:6px;font-size:0.72rem;background:#fff;color:inherit;">${overridden?`<button onclick="setPromoOverride(${p.id},'')" title="กลับไปใช้ส่วนลดตามโปรโมชั่น" style="background:none;border:none;color:inherit;cursor:pointer;font-size:0.8rem;padding:0;">↺</button>`:''}<button onclick="removeCartPromo(${p.id})" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0;line-height:1;font-size:0.9rem;">×</button></span>`;
   }).join('');
 }
 function removeCartPromo(id) {
   cartPromoIds = cartPromoIds.filter(x=>x!==id);
+  delete cartPromoOverrides[id];
   updateCartTotals();
 }
 function togglePromoPick(id, checked) {
   if(checked) { if(!cartPromoIds.includes(id)) cartPromoIds.push(id); }
-  else { cartPromoIds = cartPromoIds.filter(x=>x!==id); }
+  else { cartPromoIds = cartPromoIds.filter(x=>x!==id); delete cartPromoOverrides[id]; }
   updateCartTotals();
 }
 function openPromoPicker() {
@@ -519,6 +539,10 @@ function openPromoPicker() {
         <div style="flex:1;">
           <div style="font-weight:600;">${p.name}</div>
           <div style="font-size:0.78rem;color:var(--muted);">${p.type==='pct'?p.value+'%':'฿'+p.value}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;" onclick="event.preventDefault();event.stopPropagation();">
+          <span style="font-size:0.72rem;color:var(--muted);">ลด ฿</span>
+          <input type="number" min="0" step="0.01" class="form-control" style="width:80px;padding:4px 6px;" placeholder="${p.type==='pct'?'(ตาม %)':p.value}" value="${cartPromoOverrides[p.id]??''}" aria-label="แก้ส่วนลด ${safeStaffText(p.name)} (บาท)" onchange="setPromoOverride(${p.id},this.value);openPromoPicker();">
         </div>
       </label>`).join('');
   }
@@ -575,6 +599,7 @@ function clearCart() {
   cart=[];
   cartCustomer=null;
   cartPromoIds=[];
+  cartPromoOverrides={};
   document.getElementById('cartCustomerName').textContent='ลูกค้า';
   document.getElementById('cartDiscount').value='';
   updateCartUI();
@@ -779,9 +804,17 @@ function removeCartItem(cartIdx) {
 
 function selectCartCustomer() { renderPosCustList(); openModal('selectCustModal'); }
 
+// ค้นหาลูกค้าจากชื่อ หรือ เบอร์โทร (ไม่สนใจขีด/ช่องว่างในเบอร์ เช่น 081-234-5678 ค้นด้วย 0812345 ได้)
+function customerMatchesQuery(c, rawQ) {
+  const q = String(rawQ||'').trim().toLowerCase();
+  if(!q) return true;
+  if(String(c.name||'').toLowerCase().includes(q)) return true;
+  const qd = q.replace(/\D/g,'');
+  return qd.length>0 && String(c.phone||'').replace(/\D/g,'').includes(qd);
+}
 function renderPosCustList() {
-  const q = document.getElementById('posCustSearch')?.value?.toLowerCase()||'';
-  const custs = DB.get('customers').filter(c=>!q||c.name.toLowerCase().includes(q));
+  const q = document.getElementById('posCustSearch')?.value||'';
+  const custs = DB.get('customers').filter(c=>customerMatchesQuery(c,q));
   const el = document.getElementById('posCustList');
   if(!custs.length) { el.innerHTML='<div class="empty-state" style="padding:20px;"><p>ไม่พบลูกค้า</p></div>'; return; }
   el.innerHTML = custs.map(c=>`
@@ -834,7 +867,7 @@ function openPayment() {
     dtInput.value = isNaN(base.getTime()) ? toDateTimeLocalValue(new Date()) : toDateTimeLocalValue(base);
   }
   buildQuickCash(total);
-  setPayMethod('cash');
+  setPayMethod((editingOrderId && editingOrderOriginal && editingOrderOriginal.payMethod) ? editingOrderOriginal.payMethod : 'qr'); // ขายใหม่ค่าเริ่มต้น = QR, แก้ไขออเดอร์ใช้วิธีเดิม
   buildReceiptPreview();
   document.getElementById('payModalTitle').textContent = editingOrderId ? '✏️ บันทึกการแก้ไขออเดอร์' : 'ชำระเงิน';
   document.getElementById('payAmountLabel').textContent = editingOrderId ? 'ยอดรวมออเดอร์' : 'ยอดที่ต้องชำระ';
@@ -861,11 +894,9 @@ function getOrderDateTime() {
 }
 
 function getCartTotal() {
+  // ยอดสุทธิ = ยอดรวม − (ส่วนลดโปรโมชั่น + ส่วนลดที่กรอกเอง) ให้ตรงกับยอดที่โชว์ในตะกร้า
   const subtotal = cart.reduce((s,i)=>s+i.total,0);
-  const dval = parseFloat(document.getElementById('cartDiscount')?.value)||0;
-  const dtype = document.getElementById('cartDiscountType')?.value||'thb';
-  const disc = dval>0 ? (dtype==='pct' ? Math.round(subtotal*dval/100) : dval) : 0;
-  return Math.max(0, subtotal-disc);
+  return Math.max(0, subtotal - getCartDiscount());
 }
 
 function getCartDiscount() {
@@ -873,7 +904,7 @@ function getCartDiscount() {
   return calcPromoDiscountTotal(subtotal) + getManualDiscountAmt(subtotal);
 }
 
-let payMethod = 'cash';
+let payMethod = 'qr';
 function setPayMethod(m) {
   payMethod = m;
   ['cash','qr','transfer'].forEach(x=>{
@@ -1002,6 +1033,7 @@ function confirmPayment() {
   const disc = getCartDiscount();
   const cost = cart.reduce((s,i)=>s+(i.cost*i.qty),0);
   const promoIds = [...cartPromoIds];
+  const promoOverrides = Object.fromEntries(promoIds.filter(id=>cartPromoOverrides[id]!==undefined).map(id=>[id,cartPromoOverrides[id]]));
 
   const orderDT = getOrderDateTime();
   const gpPct = parseFloat(document.getElementById('payGpPct').value)||0;
@@ -1015,7 +1047,7 @@ function confirmPayment() {
     ...salesMetadata(total),
     subtotal, discount:disc, total, cost, profit:total-cost,
     gpPct, gpAmount, netRevenue: total-gpAmount, // GP ที่โดนหักตอนขาย (บันทึกติดออเดอร์ ไม่ใช้ค่าตั้งค่าปัจจุบันย้อนหลัง)
-    payMethod, promoIds, status:'completed',
+    payMethod, promoIds, promoOverrides, status:'completed',
     received: payMethod==='cash'?(parseFloat(document.getElementById('receivedAmount').value)||total):total,
     change: payMethod==='cash'?Math.max(0,(parseFloat(document.getElementById('receivedAmount').value)||0)-total):0
   };
@@ -1037,7 +1069,7 @@ function confirmPayment() {
     promoIds.forEach(pid=>{
       const pi = promos.findIndex(p=>p.id===pid);
       if(pi>=0) {
-        const amt = promos[pi].type==='pct' ? Math.round(subtotal*promos[pi].value/100) : promos[pi].value;
+        const amt = promoDiscountAmt(promos[pi], subtotal);
         promos[pi].used=(promos[pi].used||0)+1;
         promos[pi].totalDiscount=(promos[pi].totalDiscount||0)+amt;
         changed = true;
@@ -1079,7 +1111,7 @@ function saveEditedOrder(total) {
     ...salesMetadata(total),
     subtotal, discount:disc, total, cost, profit:total-cost,
     gpPct, gpAmount, netRevenue: total-gpAmount,
-    payMethod, promoIds: [...cartPromoIds],
+    payMethod, promoIds: [...cartPromoIds], promoOverrides: Object.fromEntries(cartPromoIds.filter(id=>cartPromoOverrides[id]!==undefined).map(id=>[id,cartPromoOverrides[id]])),
     received: payMethod==='cash'?(parseFloat(document.getElementById('receivedAmount').value)||total):total,
     change: payMethod==='cash'?Math.max(0,(parseFloat(document.getElementById('receivedAmount').value)||0)-total):0
   };
@@ -1391,6 +1423,7 @@ function renderOrdersTable() {
     const ka = a.date+' '+(a.time||''), kb = b.date+' '+(b.time||'');
     return sortVal==='date_asc' ? (ka.localeCompare(kb) || a.id-b.id) : (kb.localeCompare(ka) || b.id-a.id);
   });
+  syncOrdersSortHeaders(sortVal);
   const tbody = document.getElementById('ordersTable');
   const date = document.getElementById('ordersDate')?.value||'';
   let filtered = date ? orders.filter(o=>o.date===date) : orders;
@@ -1409,9 +1442,9 @@ function renderOrdersTable() {
       <td style="font-family:monospace;font-weight:600;">#${o.orderNo}</td>
       <td>${o.date} ${o.time}</td>
       <td>${safeStaffText(o.customer?.name||'—')}</td>
-      <td><span class="pill ${o.type==='grab'?'pill-green':o.type==='lineman'?'pill-gold':'pill-blue'}">${o.type==='grab'?'Grab':o.type==='lineman'?'LINE MAN':'หน้าร้าน'}</span>${o.refNo?`<div style="font-size:0.72rem;color:var(--muted);font-weight:700;margin-top:2px;">#${safeStaffText(o.refNo)}</div>`:''}</td>
+      <td><span class="pill ${o.type==='grab'?'pill-green':o.type==='lineman'?'pill-gold':'pill-blue'}">${o.type==='grab'?'Grab':o.type==='lineman'?'LINE MAN':'หน้าร้าน'}</span>${(o.type==='grab'||o.type==='lineman')?`<input class="form-control" style="width:130px;margin-top:4px;padding:4px 6px;font-size:0.78rem;" placeholder="เลขออเดอร์ ${o.type==='grab'?'Grab':'LINE MAN'}" aria-label="เลขออเดอร์ ${o.type==='grab'?'Grab':'LINE MAN'} ของออเดอร์ ${safeStaffText(String(o.orderNo))}" value="${safeStaffText(o.refNo||'')}" ${o.status==='cancelled'?'disabled':''} onchange="updateOrderRefNo(${o.id},this.value)">`:''}</td>
       <td>${orderSalespersonDropdown(o)}</td>
-      <td>${o.isAdvertisement?'📣 โฆษณา':'—'}</td>
+      <td style="text-align:center;"><input type="checkbox" style="width:20px;height:20px;accent-color:var(--caramel);" aria-label="ออเดอร์โฆษณา ${safeStaffText(String(o.orderNo))}" ${o.isAdvertisement?'checked':''} ${o.status==='cancelled'?'disabled':''} onchange="updateOrderAdvertisement(${o.id},this.checked)"> <span style="font-size:0.7rem;">📣</span></td>
       <td><input aria-label="ส่วนลดรวมออเดอร์ ${o.orderNo} (บาท)" type="number" min="0" max="${o.subtotal}" step="0.01" value="${o.discount||0}" style="width:90px;" ${o.status==='cancelled'?'disabled':''} onchange="updateOrderDiscount(${o.id},this.value)"></td>
       <td>${o.items.reduce((s,i)=>s+(i.qty||1),0)} รายการ</td>
       <td style="font-weight:600;">฿${o.total}</td>
@@ -1426,11 +1459,21 @@ function renderOrdersTable() {
 
   // Sorting by customer name doesn't fit the day-grouped view (orders from the same
   // customer can span many days), so show a flat, numbered list instead.
-  if(sortVal==='name_asc' || sortVal==='name_desc') {
+  if(sortVal!=='date_desc' && sortVal!=='date_asc') {
+    const dir = /_desc$/.test(sortVal) ? -1 : 1;
+    const typeLabel = o => o.type==='grab'?'Grab':o.type==='lineman'?'LINE MAN':'หน้าร้าน';
+    const keyCmp = {
+      name:  (a,b)=>(a.customer?.name||'').localeCompare(b.customer?.name||'','th'),
+      order: (a,b)=>(Number(a.orderNo)||a.id)-(Number(b.orderNo)||b.id),
+      type:  (a,b)=>typeLabel(a).localeCompare(typeLabel(b),'th'),
+      emp:   (a,b)=>{ const na=a.salesperson?.name, nb=b.salesperson?.name; if(!na&&!nb) return 0; if(!na) return 1; if(!nb) return -1; return na.localeCompare(nb,'th')*dir; }
+    }[sortVal.split('_')[0]];
+    const isEmp = sortVal.startsWith('emp_');
     const byName = filtered.slice().sort((a,b)=>{
-      const na = a.customer?.name||'', nb = b.customer?.name||'';
-      const cmp = na.localeCompare(nb,'th');
-      return sortVal==='name_asc' ? cmp : -cmp;
+      const c = keyCmp(a,b);
+      const primary = isEmp ? c : c*dir; // emp เรียงลำดับ "ไม่ระบุ" ไว้ท้ายเสมอ จึงคูณทิศทางไปแล้ว
+      if(primary) return primary;
+      return (b.date+' '+(b.time||'')).localeCompare(a.date+' '+(a.time||'')) || b.id-a.id; // เท่ากัน → ใหม่ก่อน
     });
     tbody.innerHTML = byName.map((o,idx)=>rowHtml(o,idx+1)).join('') + moreRow;
     return;
@@ -1460,6 +1503,41 @@ function renderOrdersTable() {
 }
 
 function filterOrders() { ordersLimit = 300; renderOrdersTable(); }
+
+// กดหัวคอลัมน์ (วันที่ / เลขที่ / ประเภท / พนักงาน) เพื่อเรียงลำดับ — กดซ้ำสลับ น้อย→มาก / มาก→น้อย
+function sortOrdersBy(key) {
+  const sel = document.getElementById('ordersSort'); if(!sel) return;
+  const cur = sel.value;
+  const firstDir = key==='date'||key==='order' ? 'desc' : 'asc'; // วันที่/เลขที่ เริ่มจากล่าสุดก่อน
+  sel.value = cur===key+'_'+firstDir ? key+'_'+(firstDir==='asc'?'desc':'asc') : key+'_'+firstDir;
+  ordersLimit = 300; renderOrdersTable();
+}
+function syncOrdersSortHeaders(sortVal) {
+  document.querySelectorAll('#ordersHead th[data-sort]').forEach(th=>{
+    const k = th.dataset.sort, on = sortVal.startsWith(k+'_');
+    const arrow = on ? (/_desc$/.test(sortVal)?' ▼':' ▲') : '';
+    th.textContent = th.dataset.label + arrow;
+    th.style.color = on ? 'var(--caramel)' : '';
+  });
+}
+function updateOrderAdvertisement(id, checked) {
+  const orders = DB.get('orders'), o = orders.find(x=>x.id===id);
+  if(!o || o.status==='cancelled') { renderOrdersTable(); return; }
+  o.isAdvertisement = !!checked;
+  if(!DB.set('orders', orders)) { renderOrdersTable(); return; }
+  if(editingOrderId===id) { const el=document.getElementById('posAdvertisement'); if(el) el.checked=!!checked; }
+  showToast(checked ? '📣 ทำเครื่องหมายเป็นออเดอร์โฆษณาแล้ว (คำนวณค่าโฆษณาใหม่)' : 'เอาเครื่องหมายโฆษณาออกแล้ว (คำนวณค่าโฆษณาใหม่)', 'success');
+}
+function updateOrderRefNo(id, value) {
+  const orders = DB.get('orders'), o = orders.find(x=>x.id===id);
+  if(!o || o.status==='cancelled' || (o.type!=='grab' && o.type!=='lineman')) { renderOrdersTable(); return; }
+  const v = String(value||'').trim();
+  if((o.refNo||'')===v) return;
+  o.refNo = v;
+  if(!DB.set('orders', orders)) { renderOrdersTable(); return; }
+  if(editingOrderId===id) { const el=document.getElementById('refOrderNo'); if(el) el.value=v; }
+  showToast('บันทึกเลขออเดอร์ '+(o.type==='grab'?'Grab':'LINE MAN')+' แล้ว','success');
+}
 
 function clearOrdersFilter() {
   document.getElementById('ordersDate').value = '';
@@ -1560,6 +1638,7 @@ function editOrder(id) {
   document.getElementById("posAdvertisement").checked = !!order.isAdvertisement;
   posType = order.type;
   cartPromoIds = order.promoIds ? [...order.promoIds] : [];
+  cartPromoOverrides = order.promoOverrides ? {...order.promoOverrides} : {};
 
   closeModal('orderDetailModal');
   showPage('pos');
@@ -2016,10 +2095,10 @@ function renderCustomerTable() {
   renderCustTypeTabs('custTypeTabs', custTypeFilter, 'filterCustByType');
   const custs=DB.get('customers');
   const orders=DB.get('orders').filter(o=>o.status!=='cancelled');
-  const q=document.getElementById('custSearch')?.value?.toLowerCase()||'';
+  const q=document.getElementById('custSearch')?.value||'';
   let filtered = custs;
   if(custTypeFilter!=='all') filtered = filtered.filter(c=>String(c.type)===String(custTypeFilter));
-  if(q) filtered = filtered.filter(c=>c.name.toLowerCase().includes(q)||c.phone?.includes(q));
+  if(q.trim()) filtered = filtered.filter(c=>customerMatchesQuery(c,q));
 
   // Compute live order stats per customer (more accurate than any stored total/lastOrder field)
   let rows = filtered.map(c=>{

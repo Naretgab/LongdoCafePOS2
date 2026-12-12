@@ -1041,6 +1041,12 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
             <select class="form-control" id="ordersSort" style="width:170px;" onchange="renderOrdersTable()">
               <option value="date_desc">วันที่ล่าสุดก่อน</option>
               <option value="date_asc">วันที่เก่าสุดก่อน</option>
+              <option value="order_desc">เลขออเดอร์ (มาก → น้อย)</option>
+              <option value="order_asc">เลขออเดอร์ (น้อย → มาก)</option>
+              <option value="type_asc">ประเภท (ก-ฮ)</option>
+              <option value="type_desc">ประเภท (ฮ-ก)</option>
+              <option value="emp_asc">พนักงานขาย (ก-ฮ)</option>
+              <option value="emp_desc">พนักงานขาย (ฮ-ก)</option>
               <option value="name_asc">ชื่อลูกค้า (ก-ฮ)</option>
               <option value="name_desc">ชื่อลูกค้า (ฮ-ก)</option>
             </select>
@@ -1049,7 +1055,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
         <div class="card">
           <div class="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>เลขที่</th><th>วันที่</th><th>ลูกค้า</th><th>ประเภท</th><th>พนักงานขาย</th><th>โฆษณา</th><th>ส่วนลดรวม (บาท)</th><th>รายการ</th><th>ยอด</th><th>หัก GP</th><th>สถานะ</th><th></th></tr></thead>
+              <thead><tr id="ordersHead"><th>#</th><th data-sort="order" data-label="เลขที่" style="cursor:pointer;" onclick="sortOrdersBy('order')">เลขที่</th><th data-sort="date" data-label="วันที่" style="cursor:pointer;" onclick="sortOrdersBy('date')">วันที่</th><th>ลูกค้า</th><th data-sort="type" data-label="ประเภท" style="cursor:pointer;" onclick="sortOrdersBy('type')">ประเภท</th><th data-sort="emp" data-label="พนักงานขาย" style="cursor:pointer;" onclick="sortOrdersBy('emp')">พนักงานขาย</th><th>โฆษณา</th><th>ส่วนลดรวม (บาท)</th><th>รายการ</th><th>ยอด</th><th>หัก GP</th><th>สถานะ</th><th></th></tr></thead>
               <tbody id="ordersTable"></tbody>
             </table>
           </div>
@@ -1116,7 +1122,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
         </div>
         <div class="tabs" id="custTypeTabs" style="flex-wrap:wrap;"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <div class="search-box" style="flex:1;min-width:180px;"><span class="search-icon">🔍</span><input placeholder="ค้นหาลูกค้า..." id="custSearch" oninput="renderCustomerTable()"></div>
+          <div class="search-box" style="flex:1;min-width:180px;"><span class="search-icon">🔍</span><input placeholder="ค้นหาชื่อ / เบอร์โทร..." id="custSearch" oninput="renderCustomerTable()"></div>
           <select class="form-control" id="custSort" style="width:190px;" onchange="renderCustomerTable()">
             <option value="default">เรียงตามค่าเริ่มต้น</option>
             <option value="name_asc">ชื่อ (ก-ฮ)</option>
@@ -1985,7 +1991,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
       <div class="modal-title">เลือกลูกค้า</div>
       <button class="modal-close" onclick="closeModal('selectCustModal')">×</button>
     </div>
-    <div class="search-box"><span class="search-icon">🔍</span><input placeholder="ค้นหาลูกค้า..." id="posCustSearch" oninput="renderPosCustList()"></div>
+    <div class="search-box"><span class="search-icon">🔍</span><input placeholder="ค้นหาชื่อ / เบอร์โทร..." id="posCustSearch" oninput="renderPosCustList()"></div>
     <div id="posCustList" style="max-height:300px;overflow-y:auto;"></div>
     <div class="modal-footer">
       <button class="btn btn-ghost btn-sm" onclick="setCartCustomer(null); closeModal('selectCustModal')">ไม่ระบุ</button>
@@ -2161,8 +2167,8 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 <label>ประเภท<select class="form-control" id="adKind"><option value="advertisement">โฆษณา</option><option value="campaign">แคมเปญ</option></select></label><label>วันที่ลงโฆษณา / แคมเปญ<input class="form-control" type="date" id="adDate"></label><label>ช่องทาง<select class="form-control" id="adChannel"><option value="instore">หน้าร้าน</option><option value="grab">Grab</option><option value="lineman">LINE MAN</option></select></label><label>ชื่อรายการ<input class="form-control" id="adName" placeholder="เช่น โฆษณา Grab"></label><label>จำนวนเงิน (บาท)<input class="form-control" type="number" min="0.01" step="0.01" id="adAmount"></label><label>หมายเหตุ<input class="form-control" id="adNote"></label><p>ค่าโฆษณา + แคมเปญจะหักจากยอดขายสุทธิ และแบ่งเฉพาะออเดอร์ที่ติ๊กโฆษณาในวันและช่องทางนี้ กรณีครอบคลุมหลายวันให้บันทึกแยกแต่ละวัน</p><div id="adSaveStatus" role="status" style="color:var(--red);"></div><button class="btn btn-primary" onclick="saveAdExpense()">บันทึกโฆษณา + แคมเปญ</button></div></div>
 <div class="modal-overlay" id="employeeSlipModal"><div class="modal"><div class="modal-header"><h3>สลิปจ่ายค่าคอมมิชชั่นพนักงาน</h3><button class="btn btn-ghost" onclick="closeModal('employeeSlipModal')">✕</button></div><p id="employeeSlipSummary"></p><label>วันที่จ่าย<input class="form-control" type="date" id="employeeSlipDate"></label><label>วิธีจ่าย<select class="form-control" id="employeeSlipMethod"><option>โอนเงิน</option><option>เงินสด</option><option>อื่น ๆ</option></select></label><label>ชื่อผู้จ่าย<select class="form-control" id="employeeSlipPayer" aria-label="ชื่อผู้จ่าย"></select></label><label>หมายเหตุ<input class="form-control" id="employeeSlipNote"></label><p>ยอดจ่ายในสลิปเป็นค่าคอมมิชชั่นจากออเดอร์ที่เลือก การสร้างสลิปไม่บันทึกรายจ่ายซ้ำหรือสถานะการชำระเงิน</p><button class="btn btn-primary" onclick="printEmployeeSlip()">🖨️ พิมพ์ / บันทึก PDF</button></div></div>
 <div class="modal-overlay" id="lineReportModal"><div class="modal"><div class="modal-header"><h3>ส่งสรุปยอดขายเข้า LINE กลุ่ม</h3><button class="btn btn-ghost" onclick="closeModal('lineReportModal')">✕</button></div><p id="lineReportGroup" style="font-weight:bold;"></p><pre id="lineReportText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font-family:inherit;"></pre><p id="lineReportStatus" role="status"></p><button class="btn btn-primary" id="lineReportSend" disabled onclick="sendLineSalesSummary()">ยืนยันส่งเข้ากลุ่ม LINE</button></div></div>
-<script src="supabase-sync.js?v=54"></script>
-<script src="app.js?v=54"></script>
+<script src="supabase-sync.js?v=55"></script>
+<script src="app.js?v=55"></script>
 <script src="web-import.js?v=1"></script>
 </body>
 </html>
