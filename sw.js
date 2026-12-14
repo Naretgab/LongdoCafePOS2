@@ -1,11 +1,11 @@
 // Long Do POS — Service Worker
 // ⚠️ เปลี่ยนเลขเวอร์ชันนี้ทุกครั้งที่แก้ไข app.js / index.html เพื่อบังคับอัปเดตแอป
-const CACHE = 'longdo-pos-v58';
+const CACHE = 'longdo-pos-v59';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=57',
-  './supabase-sync.js?v=57',
+  './app.js?v=58',
+  './supabase-sync.js?v=58',
   './web-import.js?v=1',
   './manifest.json',
   './icon-192.png',
