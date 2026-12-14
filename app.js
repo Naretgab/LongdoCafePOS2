@@ -2847,14 +2847,14 @@ function renderSalesReport(){
   const netProfit = netAfterGp-cost-expTotal;
   // การ์ด "รายจ่าย" แสดงเฉพาะรายจ่ายอื่น ไม่รวมค่าคอมมิชชั่น (ค่าคอมแสดงเป็นการ์ดแยก) — กำไรสุทธิยังหักค่าคอมครบ
   const expShown = money2(expenses.filter(e=>e.cat!=='ค่าคอมมิชชั่นพนักงาน').reduce((s,e)=>s+e.amount,0));
-  // เปอร์เซ็นต์เทียบกับ "ยอดขายรวม" (ยอดหลังหักส่วนลดแล้ว)
-  const pctOfTotal = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${total>0?(Number(v)/total*100).toFixed(1):'0.0'}% ของยอดขายรวม</div>`;
+  // "ยอดขายรวม" = ยอดขายก่อนหักส่วนลด (ราคาขายที่ตั้งไว้) — เปอร์เซ็นต์ของ GP / โฆษณา / รายจ่าย เทียบกับยอดนี้
+  const pctOfTotal = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${grossBeforeDisc>0?(Number(v)/grossBeforeDisc*100).toFixed(1):'0.0'}% ของยอดขายรวม</div>`;
   // ส่วนลด: เทียบกับยอดขายก่อนหักส่วนลด (ราคาขายที่ตั้งไว้) เพื่อให้เห็นว่าส่วนลดกินราคาขายไปกี่ %
   const grossBeforeDisc = orders.reduce((s,o)=>s+Number(o.subtotal ?? (o.total+(o.discount||0))),0);
-  const pctOfGross = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${grossBeforeDisc>0?(Number(v)/grossBeforeDisc*100).toFixed(1):'0.0'}% ของยอดขายก่อนหักส่วนลด (฿${money2(grossBeforeDisc).toLocaleString()})</div>`;
+  const pctOfGross = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${grossBeforeDisc>0?(Number(v)/grossBeforeDisc*100).toFixed(1):'0.0'}% ของยอดขายรวม</div>`;
 
   document.getElementById('salesStatCards').innerHTML = `
-    <div class="stat-card"><div class="stat-label">ยอดขายรวม (หักส่วนลดแล้ว)</div><div class="stat-value">฿${total.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">ยอดขายรวม (ก่อนหักส่วนลด)</div><div class="stat-value">฿${money2(grossBeforeDisc).toLocaleString()}</div></div>
     <div class="stat-card"><div class="stat-label">จำนวนออเดอร์</div><div class="stat-value">${orders.length}</div></div>
     <div class="stat-card"><div class="stat-label">ส่วนลดรวม</div><div class="stat-value red">฿${totalDisc.toLocaleString()}</div>${pctOfGross(totalDisc)}</div>
     <div class="stat-card"><div class="stat-label">ค่า GP ที่ถูกหัก</div><div class="stat-value red">฿${gpAmountTotal.toLocaleString()}</div>${pctOfTotal(gpAmountTotal)}</div>
