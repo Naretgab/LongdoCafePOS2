@@ -2843,18 +2843,25 @@ function renderSalesReport(){
     return s2+(m?(m.cost||0):(i.cost||0))*i.qty;
   },0),0);
   const expenses = getAllExpenses().filter(e=>dateMatchesPeriod(e.date, period, refKey));
-  const expTotal = expenses.reduce((s,e)=>s+e.amount,0);
+  const expTotal = expenses.reduce((s,e)=>s+e.amount,0);          // รวมค่าคอมมิชชั่น — ใช้คิดกำไรสุทธิ
   const netProfit = netAfterGp-cost-expTotal;
+  // การ์ด "รายจ่าย" แสดงเฉพาะรายจ่ายอื่น ไม่รวมค่าคอมมิชชั่น (ค่าคอมแสดงเป็นการ์ดแยก) — กำไรสุทธิยังหักค่าคอมครบ
+  const expShown = money2(expenses.filter(e=>e.cat!=='ค่าคอมมิชชั่นพนักงาน').reduce((s,e)=>s+e.amount,0));
+  // เปอร์เซ็นต์เทียบกับ "ยอดขายรวม" (ยอดหลังหักส่วนลดแล้ว)
+  const pctOfTotal = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${total>0?(Number(v)/total*100).toFixed(1):'0.0'}% ของยอดขายรวม</div>`;
+  // ส่วนลด: เทียบกับยอดขายก่อนหักส่วนลด (ราคาขายที่ตั้งไว้) เพื่อให้เห็นว่าส่วนลดกินราคาขายไปกี่ %
+  const grossBeforeDisc = orders.reduce((s,o)=>s+Number(o.subtotal ?? (o.total+(o.discount||0))),0);
+  const pctOfGross = v => `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${grossBeforeDisc>0?(Number(v)/grossBeforeDisc*100).toFixed(1):'0.0'}% ของยอดขายก่อนหักส่วนลด (฿${money2(grossBeforeDisc).toLocaleString()})</div>`;
 
   document.getElementById('salesStatCards').innerHTML = `
-    <div class="stat-card"><div class="stat-label">ยอดขายรวม</div><div class="stat-value">฿${total.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">ยอดขายรวม (หักส่วนลดแล้ว)</div><div class="stat-value">฿${total.toLocaleString()}</div></div>
     <div class="stat-card"><div class="stat-label">จำนวนออเดอร์</div><div class="stat-value">${orders.length}</div></div>
-    <div class="stat-card"><div class="stat-label">ส่วนลดรวม</div><div class="stat-value red">฿${totalDisc.toLocaleString()}</div></div>
-    <div class="stat-card"><div class="stat-label">ค่า GP ที่ถูกหัก</div><div class="stat-value red">฿${gpAmountTotal.toLocaleString()}</div></div>
-    <div class="stat-card"><div class="stat-label">ค่าโฆษณา + แคมเปญ</div><div class="stat-value red">฿${adTotal.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">ส่วนลดรวม</div><div class="stat-value red">฿${totalDisc.toLocaleString()}</div>${pctOfGross(totalDisc)}</div>
+    <div class="stat-card"><div class="stat-label">ค่า GP ที่ถูกหัก</div><div class="stat-value red">฿${gpAmountTotal.toLocaleString()}</div>${pctOfTotal(gpAmountTotal)}</div>
+    <div class="stat-card"><div class="stat-label">ค่าโฆษณา + แคมเปญ</div><div class="stat-value red">฿${adTotal.toLocaleString()}</div>${pctOfTotal(adTotal)}</div>
     <div class="stat-card"><div class="stat-label">ยอดขายสุทธิ (หลังส่วนลด GP และโฆษณา + แคมเปญ)</div><div class="stat-value">฿${netAfterGp.toLocaleString()}</div></div>
-    <div class="stat-card"><div class="stat-label">รายจ่าย</div><div class="stat-value red">฿${expTotal.toLocaleString()}</div></div>
-    <div class="stat-card"><div class="stat-label">กำไรสุทธิ (หลังหักรายจ่าย)</div><div class="stat-value ${netProfit>=0?'green':'red'}">฿${netProfit.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">รายจ่าย (ไม่รวมค่าคอมมิชชั่น)</div><div class="stat-value red">฿${expShown.toLocaleString()}</div>${pctOfTotal(expShown)}</div>
+    <div class="stat-card"><div class="stat-label">กำไรสุทธิ (หลังหักรายจ่ายและค่าคอมมิชชั่น)</div><div class="stat-value ${netProfit>=0?'green':'red'}">฿${netProfit.toLocaleString()}</div></div>
   `;
 
   const missingAds=getAdAllocation().unallocated.filter(a=>dateMatchesPeriod(a.date,period,refKey));
@@ -2865,7 +2872,7 @@ function renderSalesReport(){
   renderCompareChart(period, refKey);
   renderSalesByType(orders,ads);
   renderStaffSummary(orders);
-  document.getElementById("salesStatCards").insertAdjacentHTML("beforeend", `<div class="stat-card"><div class="stat-label">ออเดอร์จากโฆษณา</div><div class="stat-value">${orders.filter(o=>o.isAdvertisement).length}</div></div><div class="stat-card"><div class="stat-label">ค่าคอมมิชชั่น (รวมในรายจ่าย)</div><div class="stat-value red">฿${money2(orders.reduce((s,o)=>s+orderCommission(o),0)+periodCommissionExtras(period,refKey).reduce((s,x)=>s+Number(x.amount),0)).toLocaleString()}</div></div>`);
+  document.getElementById("salesStatCards").insertAdjacentHTML("beforeend", `<div class="stat-card"><div class="stat-label">ออเดอร์จากโฆษณา</div><div class="stat-value">${orders.filter(o=>o.isAdvertisement).length}</div></div><div class="stat-card"><div class="stat-label">ค่าคอมมิชชั่น</div><div class="stat-value red">฿${money2(orders.reduce((s,o)=>s+orderCommission(o),0)+periodCommissionExtras(period,refKey).reduce((s,x)=>s+Number(x.amount),0)).toLocaleString()}</div></div>`);
   renderSalesByCustType(orders);
   renderCustomerAnalysis(orders, period, refKey);
   renderExpByCat(expenses);
